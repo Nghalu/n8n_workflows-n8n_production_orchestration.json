@@ -1,0 +1,6 @@
+{
+  "predicted_product_type": "custom",
+  "requires_custom_materials": true,
+  "required_materials": ["aluminum_sheet","precision_bolt"],
+  "quantity": 200
+}
