@@ -1,0 +1,299 @@
+{
+  "name": "Production Orchestration - Customer Order -> Schedule",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "orders/receive",
+        "options": {}
+      },
+      "name": "Webhook - New Order",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "order_id",
+              "value": "={{$json[\"order_id\"]}}"
+            },
+            {
+              "name": "customer_id",
+              "value": "={{$json[\"customer_id\"]}}"
+            },
+            {
+              "name": "product_specs",
+              "value": "={{JSON.stringify($json[\"product_specs\"])}}"
+            },
+            {
+              "name": "due_date",
+              "value": "={{$json[\"due_date\"]}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Set - Normalize Order",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        520,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "none",
+        "requestMethod": "POST",
+        "url": "https://your-ml-endpoint.example.com/api/classify",
+        "jsonParameters": true,
+        "options": {},
+        "bodyParametersJson": "={\"order_id\": $json[\"order_id\"], \"product_specs\": $json[\"product_specs\"]}"
+      },
+      "name": "HTTP Request - ML Classifier",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        820,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [],
+          "number": [],
+          "string": [
+            {
+              "value1": "={{$json[\"body\"][\"requires_custom_materials\"]}}",
+              "operation": "isTrue"
+            }
+          ]
+        }
+      },
+      "name": "If - Needs Special Materials?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "none",
+        "requestMethod": "POST",
+        "url": "https://inventory-api.example.com/check",
+        "jsonParameters": true,
+        "bodyParametersJson": "={\"product_type\": $json[\"body\"][\"product_type\"], \"required_materials\": $json[\"body\"][\"required_materials\"]}"
+      },
+      "name": "HTTP Request - Check Inventory",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        1400,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "none",
+        "requestMethod": "POST",
+        "url": "https://erp.example.com/api/create_production_order",
+        "jsonParameters": true,
+        "bodyParametersJson": "={\"order_id\": $json[\"order_id\"], \"product_type\": $json[\"body\"][\"product_type\"] , \"qty\": $json[\"body\"][\"quantity\"], \"due_date\": $json[\"due_date\"], \"notes\": \"Scheduled by AI Orchestrator\" }"
+      },
+      "name": "HTTP Request - Create Production Order",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        1400,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "toEmail": "operations@example.com",
+        "subject": "New Production Order Scheduled: {{$json[\"order_id\"]}}",
+        "text": "Order {{$json[\"order_id\"]}} scheduled for production. Product: {{$json[\"body\"][\"product_type\"]}}. Qty: {{$json[\"body\"][\"quantity\"]}}. Due: {{$json[\"due_date\"]}}. Inventory status: {{$json[\"body\"][\"inventory_status\"]}}."
+      },
+      "name": "Send Email - Notify Ops",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 1,
+      "position": [
+        1700,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "none",
+        "requestMethod": "POST",
+        "url": "https://sheets-api-proxy.example.com/append",
+        "jsonParameters": true,
+        "bodyParametersJson": "={\"sheet\":\"OrdersLog\",\"row\":[ $json[\"order_id\"], $json[\"customer_id\"], $json[\"body\"][\"product_type\"], $json[\"body\"][\"quantity\"], $json[\"due_date\"], new Date().toISOString() ] }"
+      },
+      "name": "HTTP Request - Log Order",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        1700,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "value": "Order accepted and scheduled"
+      },
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        2000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "functionCode": "return [{ json: { body: { product_type: $json[\"body\"][\"predicted_product_type\"] || 'standard', required_materials: $json[\"body\"][\"required_materials\"] || [], quantity: $json[\"body\"][\"quantity\"] || 1, inventory_status: 'unknown' } } }];"
+      },
+      "name": "Function - Normalize ML Output",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "none",
+        "requestMethod": "POST",
+        "url": "https://inventory-api.example.com/reserve",
+        "jsonParameters": true,
+        "bodyParametersJson": "={\"product_type\": $json[\"body\"][\"product_type\"], \"required_materials\": $json[\"body\"][\"required_materials\"], \"qty\": $json[\"body\"][\"quantity\"]}"
+      },
+      "name": "HTTP Request - Reserve Materials",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        1700,
+        20
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook - New Order": {
+      "main": [
+        [
+          {
+            "node": "Set - Normalize Order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set - Normalize Order": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request - ML Classifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request - ML Classifier": {
+      "main": [
+        [
+          {
+            "node": "Function - Normalize ML Output",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Function - Normalize ML Output": {
+      "main": [
+        [
+          {
+            "node": "If - Needs Special Materials?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If - Needs Special Materials?": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request - Check Inventory",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP Request - Create Production Order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request - Check Inventory": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request - Reserve Materials",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request - Reserve Materials": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request - Create Production Order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request - Create Production Order": {
+      "main": [
+        [
+          {
+            "node": "Send Email - Notify Ops",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HTTP Request - Log Order",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
